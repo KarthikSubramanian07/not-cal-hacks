@@ -112,6 +112,7 @@
     "@esbuild-kit/core-utils": {
       "esbuild": ">=0.25.0 <0.26"
     },
-    "minimatch": "^11.0.25"
+    "minimatch": "^11.0.25",
+    "ws": "^8.23.4"
   }
 }
