@@ -245,4 +245,13 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
+
+  /*
+   * Motion writes an entrance's start state inline, and the prerendered HTML
+   * ships with it. This shows the finished state from the first paint.
+   */
+  [data-entrance] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }

@@ -59,6 +59,28 @@ test('the landing page says what this is', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
+test('with reduced motion on, the landing page hydrates cleanly and stays still', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto('/')
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByText('Apply in five minutes.')).toHaveCSS('opacity', '1')
+  await expect(page.getByRole('button', { name: 'Pause ticker' })).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('with reduced motion on, the landing copy shows before any script runs', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.route('**/*.js', (route) => route.abort())
+  await page.goto('/')
+  const copy = page.getByText('Apply in five minutes.')
+  await expect(copy).toHaveCSS('opacity', '1')
+  await expect(copy).toHaveCSS('transform', 'none')
+})
+
 test('the apply page shows three doors before anyone signs in', async ({ page }) => {
   await page.goto('/apply')
   await expect(page.getByRole('heading', { name: 'How are you walking in?' })).toBeVisible()

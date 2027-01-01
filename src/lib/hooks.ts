@@ -1,23 +1,24 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
+
+function watchReducedMotion(onChange: () => void) {
+  const query = window.matchMedia(REDUCED_MOTION)
+  query.addEventListener('change', onChange)
+  return () => query.removeEventListener('change', onChange)
+}
+
 /**
  * Tracks the OS "reduce motion" preference and keeps tracking it, so toggling
- * the setting takes effect without a reload.
+ * the setting takes effect without a reload. The prerendered page cannot know
+ * the preference, so hydration starts from false to match it, then corrects.
  */
 export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(() => {
-    if (typeof window === 'undefined') return false
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  })
-
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const onChange = () => setReduced(query.matches)
-    query.addEventListener('change', onChange)
-    return () => query.removeEventListener('change', onChange)
-  }, [])
-
-  return reduced
+  return useSyncExternalStore(
+    watchReducedMotion,
+    () => window.matchMedia(REDUCED_MOTION).matches,
+    () => false,
+  )
 }
 
 /** Debounce that always calls the latest callback, never a stale closure. */
