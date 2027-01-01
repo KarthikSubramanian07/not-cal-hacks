@@ -54,10 +54,10 @@ export function LandingPage() {
 }
 
 function Hero() {
-  const reduced = useReducedMotion()
-
+  // `data-entrance` skips the animation under reduced motion (see index.css).
   const rise = (delay: number) => ({
-    initial: reduced ? false : { opacity: 0, y: 16 },
+    'data-entrance': true,
+    initial: { opacity: 0, y: 16 },
     animate: { opacity: 1, y: 0 },
     transition: { delay, duration: 0.8, ease: [0.16, 1, 0.3, 1] as const },
   })
@@ -230,7 +230,6 @@ const QUEUE_ROWS = [
 
 function BlindReview() {
   const [ref, inView] = useInView<HTMLDivElement>()
-  const reduced = useReducedMotion()
 
   return (
     <section className="border-line bg-ink/60 relative z-10 border-y backdrop-blur-sm">
@@ -293,8 +292,9 @@ function BlindReview() {
                   <span className="text-fg text-[15px]">{row.name}</span>
                   <motion.span
                     className="bg-fg-dim absolute -inset-x-1 inset-y-0 origin-left rounded-[3px]"
-                    initial={reduced ? { scaleX: 1 } : { scaleX: 0 }}
-                    animate={inView || reduced ? { scaleX: 1 } : { scaleX: 0 }}
+                    data-entrance
+                    initial={{ scaleX: 0 }}
+                    animate={{ scaleX: inView ? 1 : 0 }}
                     transition={{
                       delay: 0.25 + index * 0.14,
                       duration: 0.4,
@@ -404,14 +404,14 @@ function ClosingCta() {
 /** Fades a block up the first time it scrolls into view, once, never again. */
 function Reveal({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
   const [ref, inView] = useInView<HTMLDivElement>()
-  const reduced = useReducedMotion()
 
   return (
     <motion.div
       ref={ref}
       className="h-full"
-      initial={reduced ? false : { opacity: 0, y: 20 }}
-      animate={inView || reduced ? { opacity: 1, y: 0 } : {}}
+      data-entrance
+      initial={{ opacity: 0, y: 20 }}
+      animate={inView ? { opacity: 1, y: 0 } : {}}
       transition={{ delay, duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
     >
       {children}
