@@ -261,7 +261,11 @@ function corsOptions(): Response {
   })
 }
 
-async function handleMessage(message: JsonRpcRequest): Promise<Response> {
+async function handleMessage(body: unknown): Promise<Response> {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return jsonRpcError(null, -32600, 'Invalid Request')
+  }
+  const message = body as JsonRpcRequest
   const id = message.id ?? null
   const method = message.method
 
@@ -396,20 +400,6 @@ async function handleMessage(message: JsonRpcRequest): Promise<Response> {
 
 /** Handle GET/POST/DELETE/OPTIONS for the MCP endpoint. */
 export async function handleMcpRequest(request: Request): Promise<Response> {
-  const origin = request.headers.get('Origin')
-  // DNS-rebinding mitigation: reject browser cross-origin form posts with odd origins.
-  if (origin) {
-    try {
-      const o = new URL(origin)
-      const host = new URL(request.url).host
-      if (o.host !== host && o.host !== 'localhost' && o.host !== '127.0.0.1') {
-        // Still allow agents (often no Origin); browsers sending foreign Origin get CORS headers only.
-      }
-    } catch {
-      /* ignore */
-    }
-  }
-
   if (request.method === 'OPTIONS') return corsOptions()
 
   if (request.method === 'GET') {
@@ -445,7 +435,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
     // Batch: process sequentially and return a JSON array of responses we can materialize.
     const responses: unknown[] = []
     for (const item of body) {
-      const res = await handleMessage(item as JsonRpcRequest)
+      const res = await handleMessage(item)
       if (res.status === 202) continue
       responses.push(await res.json())
     }
@@ -455,7 +445,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
     })
   }
 
-  return handleMessage(body as JsonRpcRequest)
+  return handleMessage(body)
 }
 
 export const mcpServerCard = {
