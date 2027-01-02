@@ -684,6 +684,48 @@ describe('rate limiting', () => {
   })
 })
 
+describe('a pool larger than one page', () => {
+  const COUNT = 1_005
+
+  const fill = async (prefix: string) => {
+    const count = `with recursive n(i) as (select 1 union all select i + 1 from n where i < ${COUNT})`
+    await db.batch([
+      db
+        .prepare(
+          `${count} insert into users (id, email, password_hash, full_name)
+           select ?1 || i, ?1 || i || '@example.edu', 'x', ?1 || i from n`,
+        )
+        .bind(prefix),
+      db
+        .prepare(
+          `${count} insert into applications (id, user_id, type, status, submitted_at, updated_at)
+           select ?1 || i, ?1 || i, 'hacker', 'submitted', 1, 1 from n`,
+        )
+        .bind(prefix),
+    ])
+  }
+
+  it('can be read to the end, in the table and in the export', async () => {
+    const prefix = `bulk-${crypto.randomUUID().slice(0, 8)}-`
+    await fill(prefix)
+    const { cookie } = await organizer(uniqueEmail())
+
+    const ids = new Set<string>()
+    for (let offset = 0; offset < COUNT; offset += 200) {
+      const page = await call(`/api/admin/applications?q=${prefix}&limit=200&offset=${offset}`, {
+        cookie,
+      })
+      const body = (await page.json()) as { total: number; applications: { id: string }[] }
+      expect(body.total).toBe(COUNT)
+      body.applications.forEach((a) => ids.add(a.id))
+    }
+    expect(ids.size).toBe(COUNT)
+
+    const csv = await call(`/api/admin/applications.csv?q=${prefix}`, { cookie })
+    expect((await csv.text()).split('\n')).toHaveLength(COUNT + 1)
+  })
+})
+
 describe('CSV export', () => {
   it('keeps an applicant from planting a spreadsheet formula', async () => {
     const applicant = await signUp(

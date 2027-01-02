@@ -71,6 +71,12 @@ export interface AdminApplicationRow {
   updatedAt: number
 }
 
+export interface AdminApplicationList {
+  applications: AdminApplicationRow[]
+  /** How many applications match the filters, on this page or not. */
+  total: number
+}
+
 export interface AdminApplicationDetail {
   id: string
   type: ApplicationType

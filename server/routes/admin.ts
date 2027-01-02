@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import type {
   AdminApplicationDetail,
-  AdminApplicationRow,
+  AdminApplicationList,
   AdminStats,
   Calibration,
   ReviewRow,
@@ -175,7 +175,12 @@ const ORDER_BY = {
   reviews_asc: sql`review_count asc, a.submitted_at asc`,
 } as const
 
-async function queryRows(db: Db, filters: ReturnType<typeof applicationFiltersSchema.parse>) {
+type Filters = ReturnType<typeof applicationFiltersSchema.parse>
+
+/** SQLite's spelling of "no limit". */
+const ALL_ROWS = { limit: -1, offset: 0 }
+
+function matching(filters: Filters) {
   const conditions = [sql`1 = 1`]
   if (filters.type) conditions.push(sql`a.type = ${filters.type}`)
   if (filters.status) conditions.push(sql`a.status = ${filters.status}`)
@@ -195,6 +200,19 @@ async function queryRows(db: Db, filters: ReturnType<typeof applicationFiltersSc
     )`)
   }
 
+  return sql`
+    from applications a
+    join users u on u.id = a.user_id
+    where ${sql.join(conditions, sql` and `)}
+  `
+}
+
+async function countRows(db: Db, filters: Filters): Promise<number> {
+  const rows = await db.all<{ n: number }>(sql`select count(*) as n ${matching(filters)}`)
+  return rows[0]?.n ?? 0
+}
+
+async function queryRows(db: Db, filters: Filters) {
   return db.all<{
     id: string
     type: ApplicationType
@@ -219,19 +237,19 @@ async function queryRows(db: Db, filters: ReturnType<typeof applicationFiltersSc
       (select avg(r.total) from reviews r where r.application_id = a.id) as avg_score,
       a.submitted_at,
       a.updated_at
-    from applications a
-    join users u on u.id = a.user_id
-    where ${sql.join(conditions, sql` and `)}
-    order by ${ORDER_BY[filters.sort]}
+    ${matching(filters)}
+    order by ${ORDER_BY[filters.sort]}, a.id
     limit ${filters.limit} offset ${filters.offset}
   `)
 }
 
 admin.get('/applications', async (c) => {
   const filters = parseQuery(c, applicationFiltersSchema)
-  const rows = await queryRows(getDb(c.env.DB), filters)
+  const db = getDb(c.env.DB)
+  const [rows, total] = await Promise.all([queryRows(db, filters), countRows(db, filters)])
 
   return c.json({
+    total,
     applications: rows.map((r) => ({
       id: r.id,
       type: r.type,
@@ -243,14 +261,14 @@ admin.get('/applications', async (c) => {
       avgScore: r.avg_score,
       submittedAt: r.submitted_at,
       updatedAt: r.updated_at,
-    })) satisfies AdminApplicationRow[],
-  })
+    })),
+  } satisfies AdminApplicationList)
 })
 
 /** CSV of the current filter selection, for the spreadsheet half of the team. */
 admin.get('/applications.csv', async (c) => {
   const filters = parseQuery(c, applicationFiltersSchema)
-  const rows = await queryRows(getDb(c.env.DB), { ...filters, limit: 1000, offset: 0 })
+  const rows = await queryRows(getDb(c.env.DB), { ...filters, ...ALL_ROWS })
 
   const escape = (v: unknown) => {
     let s = v === null || v === undefined ? '' : String(v)
