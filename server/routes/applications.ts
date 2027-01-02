@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import type { ApplicationSummary, ApplicationWithTimeline, StatusEvent } from '../../shared/api'
@@ -11,6 +11,9 @@ import { currentUser, requireUser } from '../middleware/auth'
 import type { AppEnv } from '../types'
 
 const applications = new Hono<AppEnv>()
+
+const ALREADY_SUBMITTED = 'This application has already been submitted.'
+const NO_LONGER_EDITABLE = 'This application has been submitted and can no longer be edited.'
 
 applications.use('*', requireUser)
 
@@ -163,18 +166,24 @@ applications.get('/:id', async (c) => {
 applications.patch('/:id', async (c) => {
   const row = await ownedApplication(c, c.req.param('id'))
   if (row.status !== 'draft') {
-    throw ApiError.conflict('This application has been submitted and can no longer be edited.')
+    throw ApiError.conflict(NO_LONGER_EDITABLE)
   }
 
   const { answers } = await parseBody(c, z.object({ answers: draftAnswersSchemaFor(row.type) }))
 
   const now = Date.now()
-  await getDb(c.env.DB)
+  const saved = await getDb(c.env.DB)
     .update(schema.applications)
     // Merge rather than replace: a section-at-a-time save must not wipe answers
-    // the client did not send.
-    .set({ answers: { ...row.answers, ...answers }, updatedAt: now })
-    .where(eq(schema.applications.id, row.id))
+    // the client did not send. The merge and the draft check both happen inside
+    // the statement, because another save or a submit can land after the read
+    // above. Answers sent as null are dropped, which reads back as unanswered.
+    .set({
+      answers: sql`json_patch(${schema.applications.answers}, ${JSON.stringify(answers)})`,
+      updatedAt: now,
+    })
+    .where(and(eq(schema.applications.id, row.id), eq(schema.applications.status, 'draft')))
+  if (saved.meta.changes === 0) throw ApiError.conflict(NO_LONGER_EDITABLE)
 
   return c.json({ savedAt: now })
 })
@@ -183,7 +192,7 @@ applications.post('/:id/submit', async (c) => {
   const user = currentUser(c)
   const row = await ownedApplication(c, c.req.param('id'))
   if (row.status !== 'draft') {
-    throw ApiError.conflict('This application has already been submitted.')
+    throw ApiError.conflict(ALREADY_SUBMITTED)
   }
 
   // The strict schema runs here, on the server, against whatever is actually
@@ -201,7 +210,7 @@ applications.post('/:id/submit', async (c) => {
 
   // Submitting also freezes the answers the server just validated, so they ride
   // along in the same transaction as the status change.
-  await c.env.DB.batch(
+  const [, moved] = await c.env.DB.batch(
     transitionStatus(c.env.DB, {
       applicationId: row.id,
       from: 'draft',
@@ -211,6 +220,7 @@ applications.post('/:id/submit', async (c) => {
       also: { submittedAt: now, answers: parsed.data },
     }),
   )
+  if (!moved?.meta.changes) throw ApiError.conflict(ALREADY_SUBMITTED)
 
   return c.json({ status: 'submitted', submittedAt: now })
 })

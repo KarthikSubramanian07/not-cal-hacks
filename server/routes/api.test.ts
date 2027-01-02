@@ -5,10 +5,12 @@ import {
   call,
   countEvents,
   db,
+  dbWithRival,
   draftApplication,
   organizer,
   promote,
   signUp,
+  slowBody,
   submittedApplication,
   validHackerAnswers,
 } from '../test/helpers'
@@ -725,6 +727,96 @@ describe('concurrency', () => {
       call(`/api/applications/${id}/submit`, { method: 'POST', cookie: applicant.cookie })
     await Promise.all([submit(), submit()])
 
+    expect(await countEvents(id, 'submitted')).toBe(1)
+  })
+
+  const storedAnswers = async (id: string) => {
+    const row = await db
+      .prepare('select answers from applications where id = ?')
+      .bind(id)
+      .first<{ answers: string }>()
+    return JSON.parse(row?.answers ?? '{}') as Record<string, unknown>
+  }
+
+  const save = (id: string, cookie: string, body: BodyInit) =>
+    call(`/api/applications/${id}`, { method: 'PATCH', cookie, body })
+
+  it('an autosave that arrives after the submit cannot rewrite what was submitted', async () => {
+    const { id, applicant } = await draftApplication(uniqueEmail())
+    await save(id, applicant.cookie, JSON.stringify({ answers: validHackerAnswers }))
+
+    const late = await save(
+      id,
+      applicant.cookie,
+      slowBody({ answers: { proudestProject: '' } }, () =>
+        call(`/api/applications/${id}/submit`, { method: 'POST', cookie: applicant.cookie }),
+      ),
+    )
+
+    expect(late.status).toBe(409)
+    expect(await storedAnswers(id)).toEqual(validHackerAnswers)
+  })
+
+  it('two overlapping partial saves keep both answers', async () => {
+    const { id, applicant } = await draftApplication(uniqueEmail())
+
+    await save(
+      id,
+      applicant.cookie,
+      slowBody({ answers: { school: 'UC Berkeley' } }, () =>
+        save(id, applicant.cookie, JSON.stringify({ answers: { major: 'EECS' } })),
+      ),
+    )
+
+    expect(await storedAnswers(id)).toEqual({ school: 'UC Berkeley', major: 'EECS' })
+  })
+
+  it('saving an answer as null clears it', async () => {
+    const { id, applicant } = await draftApplication(uniqueEmail())
+    await save(id, applicant.cookie, JSON.stringify({ answers: { gradYear: 2028, major: 'EECS' } }))
+    await save(id, applicant.cookie, JSON.stringify({ answers: { gradYear: null } }))
+    expect(await storedAnswers(id)).toEqual({ major: 'EECS' })
+  })
+
+  it('tells an organizer when someone else decided first', async () => {
+    const { id } = await submittedApplication(uniqueEmail())
+    const org = await organizer(uniqueEmail())
+    const decide = (status: string, database?: D1Database) =>
+      call(`/api/admin/applications/${id}/status`, {
+        method: 'PATCH',
+        cookie: org.cookie,
+        body: JSON.stringify({ status }),
+        db: database,
+      })
+
+    const loser = await decide(
+      'accepted',
+      dbWithRival(() => decide('rejected')),
+    )
+    expect(loser.status).toBe(409)
+    expect(await countEvents(id, 'accepted')).toBe(0)
+
+    // Both wanted the same thing, so the slower one got what it asked for.
+    const agreeing = await decide(
+      'waitlisted',
+      dbWithRival(() => decide('waitlisted')),
+    )
+    expect(agreeing.status).toBe(200)
+    expect(await countEvents(id, 'waitlisted')).toBe(1)
+  })
+
+  it('tells the slower of two tabs that the application already went in', async () => {
+    const { id, applicant } = await draftApplication(uniqueEmail())
+    await save(id, applicant.cookie, JSON.stringify({ answers: validHackerAnswers }))
+    const submit = (database?: D1Database) =>
+      call(`/api/applications/${id}/submit`, {
+        method: 'POST',
+        cookie: applicant.cookie,
+        db: database,
+      })
+
+    const loser = await submit(dbWithRival(() => submit()))
+    expect(loser.status).toBe(409)
     expect(await countEvents(id, 'submitted')).toBe(1)
   })
 })

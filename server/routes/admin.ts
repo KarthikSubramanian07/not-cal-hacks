@@ -300,11 +300,14 @@ admin.patch('/applications/:id/status', async (c) => {
   const db = getDb(c.env.DB)
   const { status } = await parseBody(c, decisionSchema)
 
-  const row = await db
-    .select({ id: schema.applications.id, status: schema.applications.status })
-    .from(schema.applications)
-    .where(eq(schema.applications.id, c.req.param('id')))
-    .get()
+  const readStatus = () =>
+    db
+      .select({ id: schema.applications.id, status: schema.applications.status })
+      .from(schema.applications)
+      .where(eq(schema.applications.id, c.req.param('id')))
+      .get()
+
+  const row = await readStatus()
   if (!row) throw ApiError.notFound('No such application.')
 
   if (row.status === status) return c.json({ status })
@@ -317,7 +320,7 @@ admin.patch('/applications/:id/status', async (c) => {
   // Two organizers deciding at once serialize here: the second one finds the
   // status it read already gone and writes neither a duplicate audit row nor a
   // lost update.
-  await c.env.DB.batch(
+  const [, moved] = await c.env.DB.batch(
     transitionStatus(c.env.DB, {
       applicationId: row.id,
       from: row.status,
@@ -326,6 +329,10 @@ admin.patch('/applications/:id/status', async (c) => {
       at: now,
     }),
   )
+  // Losing to someone who made the same decision is not a conflict.
+  if (!moved?.meta.changes && (await readStatus())?.status !== status) {
+    throw ApiError.conflict('Someone else just changed this application. Reload to see it.')
+  }
 
   return c.json({ status })
 })
