@@ -11,6 +11,13 @@ import { LONG_ANSWER_MAX } from '../constants'
 
 const trimmed = (max: number) => z.string().trim().max(max)
 
+/*
+ * A form field nobody has touched is absent rather than empty, so the type
+ * check is what fails on it. These carry the message a person should see.
+ */
+export const requiredString = () => z.string({ error: 'Required' }).trim()
+export const requiredNumber = () => z.number({ error: 'Required' })
+
 /** Optional free text: empty string and undefined both mean "not answered". */
 export const optionalText = (max: number) =>
   z
@@ -44,19 +51,20 @@ export const urlField = (host: string) =>
     .transform((v) => (v === '' ? undefined : v))
 
 export const commonAnswersSchema = z.object({
-  firstName: trimmed(60).min(1, 'Required'),
-  lastName: trimmed(60).min(1, 'Required'),
+  firstName: requiredString().min(1, 'Required').max(60),
+  lastName: requiredString().min(1, 'Required').max(60),
   pronouns: optionalText(40),
-  school: trimmed(120).min(1, 'Required'),
-  gradYear: z
-    .number()
+  school: requiredString().min(1, 'Required').max(120),
+  gradYear: requiredNumber()
     .int('Whole years only')
     .min(CURRENT_YEAR - 8, 'That is a long time ago')
     .max(CURRENT_YEAR + 8, 'That is a long time from now'),
   linkedin: urlField('linkedin.com'),
   github: urlField('github.com'),
   // The field is named after the joke the whole product is built on.
-  whyNotCalHacks: trimmed(LONG_ANSWER_MAX).min(40, 'Give us at least a couple of sentences'),
+  whyNotCalHacks: requiredString()
+    .min(40, 'Give us at least a couple of sentences')
+    .max(LONG_ANSWER_MAX),
 })
 
 export type CommonAnswers = z.infer<typeof commonAnswersSchema>
