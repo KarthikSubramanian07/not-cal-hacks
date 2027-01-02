@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { motion } from 'motion/react'
+import { LazyMotion, domAnimation } from 'motion/react'
+import * as m from 'motion/react-m'
 import { ArrowRight, Check, EyeOff } from 'lucide-react'
 import { Lanyard } from '@/components/badge/lanyard'
 import { DocumentTitle } from '@/components/document-title'
@@ -36,20 +37,22 @@ const DISCLAIMERS = [
 
 export function LandingPage() {
   return (
-    <div className="relative z-10 min-h-dvh">
-      <DocumentTitle title="not-cal-hacks — Hackathon application portal" />
-      <OpeningCrawl />
-      <SiteNav />
-      <main id="main-content">
-        <Hero />
-        <Ticker />
-        <HowItWorks />
-        <BlindReview />
-        <ForOrganizers />
-        <ClosingCta />
-      </main>
-      <SiteFooter />
-    </div>
+    <LazyMotion features={domAnimation} strict>
+      <div className="relative z-10 min-h-dvh">
+        <DocumentTitle title="not-cal-hacks — Hackathon application portal" />
+        <OpeningCrawl />
+        <SiteNav />
+        <main id="main-content">
+          <Hero />
+          <Ticker />
+          <HowItWorks />
+          <BlindReview />
+          <ForOrganizers />
+          <ClosingCta />
+        </main>
+        <SiteFooter />
+      </div>
+    </LazyMotion>
   )
 }
 
@@ -75,29 +78,26 @@ function Hero() {
         {/* The badge floats: there is not much gravity out here. */}
         <Lanyard name="Your Name" role="Hacker" code="A3F9" className="w-[260px] sm:w-[300px]" />
 
-        <motion.p className="telemetry mt-16 mb-5" {...rise(0.02)}>
+        <m.p className="telemetry mt-16 mb-5" {...rise(0.02)}>
           Applications open &middot; Window closes in 12 days
-        </motion.p>
+        </m.p>
 
-        <motion.h1 className="display-xl max-w-4xl" {...rise(0.06)}>
+        <m.h1 className="display-xl max-w-4xl" {...rise(0.06)}>
           not-cal-hacks
           <br />
           <span className="text-fg-muted">Hackathon application portal</span>
-        </motion.h1>
+        </m.h1>
 
-        <motion.p
+        <m.p
           className="measure text-fg-muted mt-6 text-[17px] leading-relaxed text-pretty"
           {...rise(0.14)}
         >
           Apply in five minutes. Reviewed in thirty seconds. Fill one form and watch it move.
           Organizers read it blind, score it against a rubric everyone shares, and get back to you
           before the suns come up.
-        </motion.p>
+        </m.p>
 
-        <motion.div
-          className="mt-9 flex flex-wrap items-center justify-center gap-3"
-          {...rise(0.22)}
-        >
+        <m.div className="mt-9 flex flex-wrap items-center justify-center gap-3" {...rise(0.22)}>
           <Magnetic>
             <Button asChild size="lg">
               <Link to="/apply">
@@ -112,9 +112,9 @@ function Hero() {
           <Button asChild size="lg" variant="ghost">
             <Link to="/developers">Developer portal</Link>
           </Button>
-        </motion.div>
+        </m.div>
 
-        <motion.p className="text-fg-dim mt-6 text-[13px]" {...rise(0.3)}>
+        <m.p className="text-fg-dim mt-6 text-[13px]" {...rise(0.3)}>
           Three ways in: hacker, judge, or organizer ·{' '}
           <Link to="/docs" className="hover:text-fg transition-colors">
             API docs
@@ -123,7 +123,7 @@ function Hero() {
           <a href="/openapi.json" className="hover:text-fg transition-colors">
             OpenAPI
           </a>
-        </motion.p>
+        </m.p>
       </div>
     </section>
   )
@@ -290,7 +290,7 @@ function BlindReview() {
               <div className="min-w-0 flex-1">
                 <div className="relative inline-block">
                   <span className="text-fg text-[15px]">{row.name}</span>
-                  <motion.span
+                  <m.span
                     className="bg-fg-dim absolute -inset-x-1 inset-y-0 origin-left rounded-[3px]"
                     data-entrance
                     initial={{ scaleX: 0 }}
@@ -406,7 +406,7 @@ function Reveal({ children, delay = 0 }: { children: React.ReactNode; delay?: nu
   const [ref, inView] = useInView<HTMLDivElement>()
 
   return (
-    <motion.div
+    <m.div
       ref={ref}
       className="h-full"
       data-entrance
@@ -415,6 +415,6 @@ function Reveal({ children, delay = 0 }: { children: React.ReactNode; delay?: nu
       transition={{ delay, duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
     >
       {children}
-    </motion.div>
+    </m.div>
   )
 }

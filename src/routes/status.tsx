@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { motion } from 'motion/react'
+import { LazyMotion, domAnimation } from 'motion/react'
+import * as m from 'motion/react-m'
 import type { ApplicationWithTimeline, StatusEvent } from '@shared/api'
 import { APPLICATION_TYPE_META, STATUS_META, type ApplicationStatus } from '@shared/constants'
 import { BadgeCard } from '@/components/badge/badge-card'
@@ -197,38 +198,40 @@ function Timeline({ events }: { events: StatusEvent[] }) {
   }
 
   return (
-    <ol className="relative space-y-5 pl-6">
-      {/* The path itself. */}
-      <span aria-hidden className="bg-line-strong absolute top-1.5 bottom-1.5 left-[5px] w-px" />
+    <LazyMotion features={domAnimation} strict>
+      <ol className="relative space-y-5 pl-6">
+        {/* The path itself. */}
+        <span aria-hidden className="bg-line-strong absolute top-1.5 bottom-1.5 left-[5px] w-px" />
 
-      {events.map((event, index) => {
-        const isLast = index === events.length - 1
-        return (
-          <motion.li
-            key={event.id}
-            className="relative"
-            initial={reduced ? false : { opacity: 0, x: -6 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: index * 0.07, duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <span
-              aria-hidden
-              className={cn(
-                'absolute top-1.5 -left-6 size-[11px] rounded-full border-2',
-                isLast
-                  ? 'border-sodium bg-sodium shadow-[0_0_12px_var(--color-sodium)]'
-                  : 'border-line-strong bg-ink',
-              )}
-            />
-            <p className={cn('text-[14px]', isLast ? 'text-fg' : 'text-fg-muted')}>
-              {EVENT_LABEL[event.toStatus]}
-            </p>
-            <p className="text-fg-dim mt-0.5 font-mono text-[11px]">
-              {formatDateTime(event.createdAt)}
-            </p>
-          </motion.li>
-        )
-      })}
-    </ol>
+        {events.map((event, index) => {
+          const isLast = index === events.length - 1
+          return (
+            <m.li
+              key={event.id}
+              className="relative"
+              initial={reduced ? false : { opacity: 0, x: -6 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: index * 0.07, duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  'absolute top-1.5 -left-6 size-[11px] rounded-full border-2',
+                  isLast
+                    ? 'border-sodium bg-sodium shadow-[0_0_12px_var(--color-sodium)]'
+                    : 'border-line-strong bg-ink',
+                )}
+              />
+              <p className={cn('text-[14px]', isLast ? 'text-fg' : 'text-fg-muted')}>
+                {EVENT_LABEL[event.toStatus]}
+              </p>
+              <p className="text-fg-dim mt-0.5 font-mono text-[11px]">
+                {formatDateTime(event.createdAt)}
+              </p>
+            </m.li>
+          )
+        })}
+      </ol>
+    </LazyMotion>
   )
 }

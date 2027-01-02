@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, LazyMotion, domAnimation } from 'motion/react'
+import * as m from 'motion/react-m'
 import { toast } from 'sonner'
 import { Eye, EyeOff } from 'lucide-react'
 import type { Calibration, QueueResponse } from '@shared/api'
@@ -180,36 +181,38 @@ export function AdminReview() {
       ) : (
         <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1.4fr_1fr]">
           {/* The card is keyed by id, so saving deals the next one in. */}
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={application.id}
-              initial={reduced ? false : { opacity: 0, x: 28, rotate: 1.4 }}
-              animate={{ opacity: 1, x: 0, rotate: 0 }}
-              exit={reduced ? undefined : { opacity: 0, x: -44, rotate: -2 }}
-              transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <div className="mb-5 flex flex-wrap items-center gap-3">
-                <span className="text-ion font-mono text-lg">#{application.alias}</span>
-                <TypeBadge type={application.type} />
-                <StatusBadge status={application.status} size="sm" />
-                {application.applicantName && !withheld ? (
-                  <span className="text-fg-muted text-[14px]">{application.applicantName}</span>
-                ) : null}
-                {application.reviews.length > 0 ? (
-                  <span className="text-fg-dim font-mono text-[11px]">
-                    {application.reviews.length} review
-                    {application.reviews.length === 1 ? '' : 's'} already
-                  </span>
-                ) : null}
-              </div>
+          <LazyMotion features={domAnimation} strict>
+            <AnimatePresence mode="wait">
+              <m.div
+                key={application.id}
+                initial={reduced ? false : { opacity: 0, x: 28, rotate: 1.4 }}
+                animate={{ opacity: 1, x: 0, rotate: 0 }}
+                exit={reduced ? undefined : { opacity: 0, x: -44, rotate: -2 }}
+                transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <div className="mb-5 flex flex-wrap items-center gap-3">
+                  <span className="text-ion font-mono text-lg">#{application.alias}</span>
+                  <TypeBadge type={application.type} />
+                  <StatusBadge status={application.status} size="sm" />
+                  {application.applicantName && !withheld ? (
+                    <span className="text-fg-muted text-[14px]">{application.applicantName}</span>
+                  ) : null}
+                  {application.reviews.length > 0 ? (
+                    <span className="text-fg-dim font-mono text-[11px]">
+                      {application.reviews.length} review
+                      {application.reviews.length === 1 ? '' : 's'} already
+                    </span>
+                  ) : null}
+                </div>
 
-              {withheld ? (
-                <Skeleton className="h-96" />
-              ) : (
-                <ApplicationView application={application} />
-              )}
-            </motion.div>
-          </AnimatePresence>
+                {withheld ? (
+                  <Skeleton className="h-96" />
+                ) : (
+                  <ApplicationView application={application} />
+                )}
+              </m.div>
+            </AnimatePresence>
+          </LazyMotion>
 
           <div className="panel sticky top-6 p-6">
             <h2 className="text-[15px] font-medium">
