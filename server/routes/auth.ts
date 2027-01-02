@@ -1,11 +1,11 @@
-import { eq } from 'drizzle-orm'
+import { eq, lte } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 import type { SessionUser } from '../../shared/api'
 import { loginSchema, signupSchema } from '../../shared/schemas'
 import { getDb, newId, schema } from '../db'
 import { ApiError } from '../lib/errors'
 import { hashPassword, needsRehash, verifyPassword } from '../lib/password'
-import { clientKey, consumeRateLimit } from '../lib/rate-limit'
+import { clearRateLimit, clientKey, consumeRateLimit } from '../lib/rate-limit'
 import {
   SESSION_TTL_MS,
   buildSessionCookie,
@@ -28,11 +28,11 @@ async function startSession(c: Context<AppEnv>, userId: string): Promise<void> {
   const db = getDb(c.env.DB)
   const token = newSessionToken()
   const tokenHash = await hashToken(token, c.env.SESSION_SECRET)
-  await db.insert(schema.sessions).values({
-    tokenHash,
-    userId,
-    expiresAt: Date.now() + SESSION_TTL_MS,
-  })
+  const now = Date.now()
+  await db.batch([
+    db.delete(schema.sessions).where(lte(schema.sessions.expiresAt, now)),
+    db.insert(schema.sessions).values({ tokenHash, userId, expiresAt: now + SESSION_TTL_MS }),
+  ])
   c.header('Set-Cookie', buildSessionCookie(token, { secure: isSecure(c.req.url) }))
 }
 
@@ -83,7 +83,8 @@ auth.post('/login', async (c) => {
   await consumeRateLimit(db, `login-ip:${clientKey(c.req.raw.headers)}`, 50, 15 * 60 * 1000)
 
   const input = await parseBody(c, loginSchema)
-  await consumeRateLimit(db, `login:${input.email}`, 10, 15 * 60 * 1000)
+  const accountKey = `login:${input.email}`
+  await consumeRateLimit(db, accountKey, 10, 15 * 60 * 1000)
 
   const row = await db.select().from(schema.users).where(eq(schema.users.email, input.email)).get()
 
@@ -93,6 +94,10 @@ auth.post('/login', async (c) => {
   if (!row || !ok) {
     throw ApiError.badRequest('That email and password do not match.')
   }
+
+  // The limit is there to stop guessing. Counting correct passwords would lock
+  // out everyone sharing the demo accounts.
+  await clearRateLimit(db, accountKey)
 
   if (needsRehash(row.passwordHash)) {
     await db

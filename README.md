@@ -14,7 +14,7 @@ shares, and get back to people before the suns come up.
 [![Deploy](https://github.com/KarthikSubramanian07/not-cal-hacks/actions/workflows/deploy.yml/badge.svg)](https://github.com/KarthikSubramanian07/not-cal-hacks/actions/workflows/deploy.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-e8a33d)](LICENSE)
 
-`React 19` · `TypeScript` · `Hono` · `Cloudflare Pages` · `Durable Objects` · `Drizzle` · `Zod` · `83 tests`
+`React 19` · `TypeScript` · `Hono` · `Cloudflare Pages` · `Durable Objects` · `Drizzle` · `Zod` · `162 tests`
 
 </div>
 
@@ -411,7 +411,7 @@ The object creates its own schema the first time it is used.
 
 | Command             | What it does                                    |
 | ------------------- | ----------------------------------------------- |
-| `npm test`          | Unit and API suites (73 tests)                  |
+| `npm test`          | Unit and API suites (162 tests)                 |
 | `npm run test:api`  | The Hono app and the database object in workerd |
 | `npm run test:e2e`  | Playwright, against `wrangler pages dev`        |
 | `npm run typecheck` | Three projects: browser, Worker, Node           |
@@ -425,7 +425,7 @@ The object creates its own schema the first time it is used.
 
 ## Testing
 
-**83 tests**, and the ones that matter are the embarrassing ones.
+**162 tests**, and the ones that matter are the embarrassing ones.
 
 The API suite runs against the **real database object with the real migrations applied**,
 calling the real Hono app inside workerd. Nothing is mocked, so a broken CHECK
@@ -433,15 +433,17 @@ constraint or a broken authorization check fails the suite rather than passing a
 a stub.
 
 ```
-server/routes/api.test.ts     43 tests   auth, ownership, roles, blind review,
-                                         the queue, decisions, rate limiting
+server/routes/api.test.ts     54 tests   auth, ownership, roles, blind review,
+                                         the queue, decisions, races, rate limiting
+server/routes/agent.test.ts   14 tests   the public catalog, OpenAPI and MCP
 worker/database.test.ts       22 tests   the database object: D1 call shapes, migrations,
                                          batches that roll back as one
 server/lib/blind.test.ts       9 tests   redaction actually happens on the server
-shared/schemas/schemas.test.ts 19 tests  what a valid application is
+shared/schemas/schemas.test.ts 24 tests  what a valid application is
 shared/transitions.test.ts      7 tests  what the status machine allows
 shared/portal.test.ts           5 tests  the three doors and OAuth next allowlist
-e2e/journey.spec.ts             6 specs  the whole loop in a browser, including the doors
+src/routes/**/*.test.tsx       12 tests  autosave on leaving, the blind toggle, paging
+e2e/journey.spec.ts             9 specs  the whole loop in a browser, including the doors
 ```
 
 The Playwright suite drives a real `wrangler pages dev` server, so it runs the same

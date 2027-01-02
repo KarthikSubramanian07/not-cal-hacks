@@ -21,13 +21,54 @@ export const db = appEnv.DB
  */
 export async function call(
   path: string,
-  init: RequestInit & { cookie?: string; ip?: string } = {},
+  init: RequestInit & { cookie?: string; ip?: string; db?: D1Database } = {},
 ): Promise<Response> {
   const headers = new Headers(init.headers)
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   if (init.cookie) headers.set('Cookie', init.cookie)
   headers.set('CF-Connecting-IP', init.ip ?? crypto.randomUUID())
-  return app.fetch(new Request(`https://test.local${path}`, { ...init, headers }), appEnv)
+  return app.fetch(new Request(`https://test.local${path}`, { ...init, headers }), {
+    ...appEnv,
+    DB: init.db ?? db,
+  })
+}
+
+/**
+ * The same database, except that `rival` runs just before the first batch.
+ * That is the gap between a handler reading a status and writing a new one, so
+ * a race can be lost on purpose instead of by luck.
+ */
+export function dbWithRival(rival: () => Promise<unknown>): D1Database {
+  let pending = true
+  return new Proxy(db, {
+    get(target, property) {
+      if (property === 'batch') {
+        return async (statements: D1PreparedStatement[]) => {
+          if (pending) {
+            pending = false
+            await rival()
+          }
+          return target.batch(statements)
+        }
+      }
+      const value: unknown = Reflect.get(target, property)
+      return typeof value === 'function' ? (value.bind(target) as unknown) : value
+    },
+  })
+}
+
+/**
+ * A JSON body whose bytes only arrive once `first` has finished, which is what
+ * a save sent over a slow connection looks like to the handler.
+ */
+export function slowBody(body: unknown, first: () => Promise<unknown>): ReadableStream {
+  return new ReadableStream({
+    async pull(controller) {
+      await first()
+      controller.enqueue(new TextEncoder().encode(JSON.stringify(body)))
+      controller.close()
+    },
+  })
 }
 
 /** Extracts the session cookie from a Set-Cookie header. */

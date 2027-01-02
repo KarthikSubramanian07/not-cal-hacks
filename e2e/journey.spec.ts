@@ -81,6 +81,22 @@ test('with reduced motion on, the landing copy shows before any script runs', as
   await expect(copy).toHaveCSS('transform', 'none')
 })
 
+test('hashed assets are served as plain files, without running the edge function', async ({
+  request,
+}) => {
+  const html = await (await request.get('/')).text()
+  const asset = /\/assets\/[^"]+\.js/.exec(html)?.[0] ?? ''
+
+  const found = await request.get(asset)
+  expect(found.status()).toBe(200)
+  // The edge function puts a Link header on everything it touches.
+  expect(found.headers()).not.toHaveProperty('link')
+  expect(found.headers()['cache-control']).toContain('immutable')
+  expect(found.headers()['x-content-type-options']).toBe('nosniff')
+
+  expect((await request.get('/assets/missing.js')).status()).toBe(404)
+})
+
 test('the apply page shows three doors before anyone signs in', async ({ page }) => {
   await page.goto('/apply')
   await expect(page.getByRole('heading', { name: 'How are you walking in?' })).toBeVisible()

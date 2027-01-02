@@ -160,7 +160,8 @@ export const statusEvents = sqliteTable(
 
 /**
  * Fixed-window counters for auth rate limiting. Rows are self-expiring by
- * comparison against `reset_at`; a stale row is simply overwritten on next use.
+ * comparison against `reset_at`; a stale row is overwritten on next use
+ * or swept when somebody signs in.
  */
 export const rateLimits = sqliteTable('rate_limits', {
   key: text('key').primaryKey(),

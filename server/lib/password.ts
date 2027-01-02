@@ -74,5 +74,3 @@ export function needsRehash(stored: string): boolean {
   const parts = stored.split('$')
   return parts[0] !== PREFIX || Number(parts[1]) < ITERATIONS
 }
-
-export const PASSWORD_ITERATIONS = ITERATIONS

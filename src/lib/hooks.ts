@@ -21,32 +21,46 @@ export function useReducedMotion(): boolean {
   )
 }
 
-/** Debounce that always calls the latest callback, never a stale closure. */
+/**
+ * Debounce that always calls the latest callback, never a stale closure.
+ *
+ * `flush` makes a waiting call now and `cancel` drops it. Unmounting drops it
+ * too, unless `flushOnUnmount` says the call is worth keeping.
+ */
 export function useDebouncedCallback<A extends unknown[]>(
   callback: (...args: A) => void,
   delay: number,
-): (...args: A) => void {
+  { flushOnUnmount = false } = {},
+) {
   const latest = useRef(callback)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const waiting = useRef<{ timer: ReturnType<typeof setTimeout>; args: A } | null>(null)
 
   useEffect(() => {
     latest.current = callback
   }, [callback])
 
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current)
+  const cancel = useCallback(() => {
+    if (waiting.current) clearTimeout(waiting.current.timer)
+    waiting.current = null
+  }, [])
+
+  const flush = useCallback(() => {
+    const args = waiting.current?.args
+    cancel()
+    if (args) latest.current(...args)
+  }, [cancel])
+
+  const call = useCallback(
+    (...args: A) => {
+      cancel()
+      waiting.current = { args, timer: setTimeout(flush, delay) }
     },
-    [],
+    [cancel, flush, delay],
   )
 
-  return useCallback(
-    (...args: A) => {
-      if (timer.current) clearTimeout(timer.current)
-      timer.current = setTimeout(() => latest.current(...args), delay)
-    },
-    [delay],
-  )
+  useEffect(() => (flushOnUnmount ? flush : cancel), [flushOnUnmount, flush, cancel])
+
+  return { call, flush, cancel }
 }
 
 /** localStorage-backed state that degrades to in-memory when storage is blocked. */

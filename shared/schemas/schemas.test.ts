@@ -89,6 +89,13 @@ describe('judge answers', () => {
     expect(judgeAnswersSchema.safeParse(completeJudge).success).toBe(true)
   })
 
+  it('reads an untouched "judged before" toggle as no', () => {
+    const { judgedBefore: _untouched, ...rest } = completeJudge
+    const result = judgeAnswersSchema.safeParse(rest)
+    expect(result.success).toBe(true)
+    if (result.success) expect(result.data.judgedBefore).toBe(false)
+  })
+
   it('requires at least one availability shift', () => {
     const result = judgeAnswersSchema.safeParse({ ...completeJudge, availability: [] })
     expect(result.success).toBe(false)
@@ -141,6 +148,30 @@ describe('fieldErrors', () => {
       expect(errors.firstName).toBeTruthy()
       expect(Object.values(errors).every((v) => typeof v === 'string')).toBe(true)
     }
+  })
+})
+
+describe('messages on an untouched form', () => {
+  const messages = (type: 'hacker' | 'judge', answers: Record<string, unknown>) => {
+    const result = answersSchemaFor(type).safeParse(answers)
+    return result.success ? {} : fieldErrors(result.error)
+  }
+
+  it.each(['hacker', 'judge'] as const)('are written for people on the %s form', (type) => {
+    const errors = messages(type, {})
+    expect(errors).toMatchObject({ firstName: 'Required', gradYear: 'Required' })
+    expect(Object.values(errors).filter((m) => m.startsWith('Invalid'))).toEqual([])
+  })
+
+  it('still ask for a number after one has been typed and cleared', () => {
+    expect(messages('hacker', { ...completeHacker, gradYear: null })).toEqual({
+      gradYear: 'Required',
+    })
+  })
+
+  it('ask for a pick where the answer is a list', () => {
+    expect(messages('hacker', {}).tracks).toBe('Pick at least one')
+    expect(messages('judge', {}).availability).toBe('Pick at least one shift')
   })
 })
 

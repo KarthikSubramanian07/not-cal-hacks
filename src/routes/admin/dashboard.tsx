@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { Download, Search } from 'lucide-react'
-import type { AdminApplicationRow, AdminStats } from '@shared/api'
+import type { AdminApplicationList, AdminApplicationRow, AdminStats } from '@shared/api'
 import {
   APPLICATION_STATUSES,
   APPLICATION_TYPES,
@@ -34,6 +34,9 @@ const SORTS: { value: Sort; label: string }[] = [
 export function AdminDashboard() {
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [rows, setRows] = useState<AdminApplicationRow[] | null>(null)
+  // Matching applications that have not been fetched yet.
+  const [remaining, setRemaining] = useState(0)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [type, setType] = useState<ApplicationType | 'all'>('all')
   const [status, setStatus] = useState<ApplicationStatus | 'all'>('all')
   const [sort, setSort] = useState<Sort>('submitted_desc')
@@ -53,10 +56,10 @@ export function AdminDashboard() {
   const load = useCallback(async () => {
     const id = ++requestId.current
     try {
-      const res = await api.get<{ applications: AdminApplicationRow[] }>(
-        `/admin/applications?${params}`,
-      )
-      if (id === requestId.current) setRows(res.applications)
+      const res = await api.get<AdminApplicationList>(`/admin/applications?${params}`)
+      if (id !== requestId.current) return
+      setRows(res.applications)
+      setRemaining(res.total - res.applications.length)
     } catch {
       if (id === requestId.current) setRows([])
     }
@@ -73,18 +76,44 @@ export function AdminDashboard() {
       .catch(() => setStats(null))
   }, [])
 
-  const applySearch = useDebouncedCallback((value: string) => setQuery(value), 300)
+  const loadMore = async () => {
+    const id = requestId.current
+    // Rows decided since they were loaded may no longer match the status filter,
+    // and then the server does not count them when it skips ahead.
+    const offset = (rows ?? []).filter((r) => status === 'all' || r.status === status).length
+    setLoadingMore(true)
+    try {
+      const res = await api.get<AdminApplicationList>(
+        `/admin/applications?${params}&offset=${offset}`,
+      )
+      if (id !== requestId.current) return
+      setRows((current) => {
+        const seen = new Set(current?.map((r) => r.id))
+        return [...(current ?? []), ...res.applications.filter((r) => !seen.has(r.id))]
+      })
+      setRemaining(res.total - offset - res.applications.length)
+    } catch {
+      if (id === requestId.current) toast.error('Could not load more applications.')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  const { call: applySearch } = useDebouncedCallback((value: string) => setQuery(value), 300)
 
   const onDecide = async (row: AdminApplicationRow, next: ApplicationStatus) => {
-    const previous = rows
+    const show = (shown: ApplicationStatus) =>
+      setRows((current) =>
+        (current ?? []).map((r) => (r.id === row.id ? { ...r, status: shown } : r)),
+      )
     // Optimistic: the table should feel instant when deciding in bulk.
-    setRows((current) => (current ?? []).map((r) => (r.id === row.id ? { ...r, status: next } : r)))
+    show(next)
     try {
       await api.patch(`/admin/applications/${row.id}/status`, { status: next })
       toast.success(`${row.applicantName} marked ${STATUS_META[next].label.toLowerCase()}.`)
       void api.get<{ stats: AdminStats }>('/admin/stats').then((res) => setStats(res.stats))
     } catch (error) {
-      setRows(previous)
+      show(row.status)
       toast.error(error instanceof ApiClientError ? error.message : 'Could not save that decision.')
     }
   }
@@ -303,6 +332,17 @@ export function AdminDashboard() {
           </table>
         </div>
       </div>
+
+      {rows !== null && rows.length > 0 && remaining > 0 ? (
+        <div className="mt-5 flex flex-col items-center gap-3">
+          <p className="text-fg-dim font-mono text-[12px] tabular-nums" role="status">
+            Showing {rows.length} of {rows.length + remaining}
+          </p>
+          <Button variant="outline" loading={loadingMore} onClick={() => void loadMore()}>
+            Load more
+          </Button>
+        </div>
+      ) : null}
     </div>
   )
 }

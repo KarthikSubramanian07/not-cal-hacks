@@ -5,10 +5,12 @@ import {
   call,
   countEvents,
   db,
+  dbWithRival,
   draftApplication,
   organizer,
   promote,
   signUp,
+  slowBody,
   submittedApplication,
   validHackerAnswers,
 } from '../test/helpers'
@@ -640,6 +642,106 @@ describe('rate limiting', () => {
     }
     expect(blocked).toBe(true)
   })
+
+  const logIn = (email: string, password = 'hunter2hunter2') =>
+    call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+
+  it('never locks out an account whose visitors know the password', async () => {
+    const email = uniqueEmail()
+    await signUp(email)
+    for (let i = 0; i < 12; i++) expect((await logIn(email)).status).toBe(200)
+  })
+
+  it('does not let a right password through once the guesses have run out', async () => {
+    const email = uniqueEmail()
+    await signUp(email)
+    for (let i = 0; i < 10; i++) await logIn(email, 'wrong-password')
+    expect((await logIn(email)).status).toBe(429)
+  })
+
+  it('sweeps expired sessions and counters when someone signs in', async () => {
+    const email = uniqueEmail()
+    const { id } = await signUp(email)
+    await db.batch([
+      db
+        .prepare('insert into sessions (token_hash, user_id, expires_at) values (?, ?, ?)')
+        .bind('stale-session', id, Date.now() - 1),
+      db
+        .prepare('insert into rate_limits (key, count, reset_at) values (?, ?, ?)')
+        .bind('login:stale', 3, Date.now() - 1),
+    ])
+
+    const { headers } = await logIn(email)
+
+    const left = await db
+      .prepare(
+        `select (select count(*) from sessions where token_hash = 'stale-session') as sessions,
+                (select count(*) from rate_limits where key = 'login:stale') as counters`,
+      )
+      .first()
+    expect(left).toEqual({ sessions: 0, counters: 0 })
+    expect(headers.get('Set-Cookie')).toMatch(/nch_session=/)
+  })
+})
+
+describe('a pool larger than one page', () => {
+  const COUNT = 1_005
+
+  const fill = async (prefix: string) => {
+    const count = `with recursive n(i) as (select 1 union all select i + 1 from n where i < ${COUNT})`
+    await db.batch([
+      db
+        .prepare(
+          `${count} insert into users (id, email, password_hash, full_name)
+           select ?1 || i, ?1 || i || '@example.edu', 'x', ?1 || i from n`,
+        )
+        .bind(prefix),
+      db
+        .prepare(
+          `${count} insert into applications (id, user_id, type, status, submitted_at, updated_at)
+           select ?1 || i, ?1 || i, 'hacker', 'submitted', 1, 1 from n`,
+        )
+        .bind(prefix),
+    ])
+  }
+
+  it('can be read to the end, in the table and in the export', async () => {
+    const prefix = `bulk-${crypto.randomUUID().slice(0, 8)}-`
+    await fill(prefix)
+    const { cookie } = await organizer(uniqueEmail())
+
+    const ids = new Set<string>()
+    for (let offset = 0; offset < COUNT; offset += 200) {
+      const page = await call(`/api/admin/applications?q=${prefix}&limit=200&offset=${offset}`, {
+        cookie,
+      })
+      const body = (await page.json()) as { total: number; applications: { id: string }[] }
+      expect(body.total).toBe(COUNT)
+      body.applications.forEach((a) => ids.add(a.id))
+    }
+    expect(ids.size).toBe(COUNT)
+
+    const csv = await call(`/api/admin/applications.csv?q=${prefix}`, { cookie })
+    expect((await csv.text()).split('\n')).toHaveLength(COUNT + 1)
+  })
+})
+
+describe('CSV export', () => {
+  it('keeps an applicant from planting a spreadsheet formula', async () => {
+    const applicant = await signUp(
+      uniqueEmail(),
+      undefined,
+      '=HYPERLINK("http://evil.test","Open")',
+    )
+    await call('/api/applications', {
+      method: 'POST',
+      cookie: applicant.cookie,
+      body: JSON.stringify({ type: 'hacker' }),
+    })
+    const org = await organizer(uniqueEmail())
+    const csv = await (await call('/api/admin/applications.csv', { cookie: org.cookie })).text()
+    expect(csv).toContain(`,"'=HYPERLINK(""http://evil.test"",""Open"")",`)
+  })
 })
 
 describe('misc', () => {
@@ -725,6 +827,96 @@ describe('concurrency', () => {
       call(`/api/applications/${id}/submit`, { method: 'POST', cookie: applicant.cookie })
     await Promise.all([submit(), submit()])
 
+    expect(await countEvents(id, 'submitted')).toBe(1)
+  })
+
+  const storedAnswers = async (id: string) => {
+    const row = await db
+      .prepare('select answers from applications where id = ?')
+      .bind(id)
+      .first<{ answers: string }>()
+    return JSON.parse(row?.answers ?? '{}') as Record<string, unknown>
+  }
+
+  const save = (id: string, cookie: string, body: BodyInit) =>
+    call(`/api/applications/${id}`, { method: 'PATCH', cookie, body })
+
+  it('an autosave that arrives after the submit cannot rewrite what was submitted', async () => {
+    const { id, applicant } = await draftApplication(uniqueEmail())
+    await save(id, applicant.cookie, JSON.stringify({ answers: validHackerAnswers }))
+
+    const late = await save(
+      id,
+      applicant.cookie,
+      slowBody({ answers: { proudestProject: '' } }, () =>
+        call(`/api/applications/${id}/submit`, { method: 'POST', cookie: applicant.cookie }),
+      ),
+    )
+
+    expect(late.status).toBe(409)
+    expect(await storedAnswers(id)).toEqual(validHackerAnswers)
+  })
+
+  it('two overlapping partial saves keep both answers', async () => {
+    const { id, applicant } = await draftApplication(uniqueEmail())
+
+    await save(
+      id,
+      applicant.cookie,
+      slowBody({ answers: { school: 'UC Berkeley' } }, () =>
+        save(id, applicant.cookie, JSON.stringify({ answers: { major: 'EECS' } })),
+      ),
+    )
+
+    expect(await storedAnswers(id)).toEqual({ school: 'UC Berkeley', major: 'EECS' })
+  })
+
+  it('saving an answer as null clears it', async () => {
+    const { id, applicant } = await draftApplication(uniqueEmail())
+    await save(id, applicant.cookie, JSON.stringify({ answers: { gradYear: 2028, major: 'EECS' } }))
+    await save(id, applicant.cookie, JSON.stringify({ answers: { gradYear: null } }))
+    expect(await storedAnswers(id)).toEqual({ major: 'EECS' })
+  })
+
+  it('tells an organizer when someone else decided first', async () => {
+    const { id } = await submittedApplication(uniqueEmail())
+    const org = await organizer(uniqueEmail())
+    const decide = (status: string, database?: D1Database) =>
+      call(`/api/admin/applications/${id}/status`, {
+        method: 'PATCH',
+        cookie: org.cookie,
+        body: JSON.stringify({ status }),
+        db: database,
+      })
+
+    const loser = await decide(
+      'accepted',
+      dbWithRival(() => decide('rejected')),
+    )
+    expect(loser.status).toBe(409)
+    expect(await countEvents(id, 'accepted')).toBe(0)
+
+    // Both wanted the same thing, so the slower one got what it asked for.
+    const agreeing = await decide(
+      'waitlisted',
+      dbWithRival(() => decide('waitlisted')),
+    )
+    expect(agreeing.status).toBe(200)
+    expect(await countEvents(id, 'waitlisted')).toBe(1)
+  })
+
+  it('tells the slower of two tabs that the application already went in', async () => {
+    const { id, applicant } = await draftApplication(uniqueEmail())
+    await save(id, applicant.cookie, JSON.stringify({ answers: validHackerAnswers }))
+    const submit = (database?: D1Database) =>
+      call(`/api/applications/${id}/submit`, {
+        method: 'POST',
+        cookie: applicant.cookie,
+        db: database,
+      })
+
+    const loser = await submit(dbWithRival(() => submit()))
+    expect(loser.status).toBe(409)
     expect(await countEvents(id, 'submitted')).toBe(1)
   })
 })

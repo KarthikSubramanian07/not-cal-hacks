@@ -26,9 +26,6 @@ export type UserRole = (typeof USER_ROLES)[number]
 export const DECISION_STATUSES = ['accepted', 'waitlisted', 'rejected'] as const
 export type DecisionStatus = (typeof DECISION_STATUSES)[number]
 
-/** Statuses that put an application into the review pool. */
-export const REVIEWABLE_STATUSES = ['submitted', 'under_review'] as const
-
 export const EXPERIENCE_LEVELS = ['first', '1-2', '3+'] as const
 export type ExperienceLevel = (typeof EXPERIENCE_LEVELS)[number]
 

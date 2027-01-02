@@ -130,6 +130,21 @@ describe('MCP Streamable HTTP', () => {
     }
   })
 
+  it.each([{ payload: null }, { payload: 'ping' }, { payload: [null] }, { payload: [[]] }])(
+    'answers $payload as an invalid request',
+    async ({ payload }) => {
+      const response = await handleMcpRequest(
+        new Request('https://test.local/mcp', { method: 'POST', body: JSON.stringify(payload) }),
+      )
+      const error = {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: 'Invalid Request' },
+      }
+      expect(await response.json()).toEqual(Array.isArray(payload) ? [error] : error)
+    },
+  )
+
   it('calls get_product_meta', async () => {
     const response = await handleMcpRequest(
       new Request('https://test.local/mcp', {

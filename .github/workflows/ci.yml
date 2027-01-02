@@ -57,16 +57,13 @@ jobs:
 
       - run: npm ci
 
-      - name: Unit tests
-        run: npm run test:unit
+      - name: Unit tests, with coverage
+        run: npm run test:coverage
 
       # Runs the real Hono app against the real database object with the real
       # migrations applied, inside workerd.
       - name: API tests
         run: npm run test:api
-
-      - name: Coverage
-        run: npm run test:coverage
 
       - uses: actions/upload-artifact@v7
         if: always()
