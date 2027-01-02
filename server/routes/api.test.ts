@@ -684,6 +684,24 @@ describe('rate limiting', () => {
   })
 })
 
+describe('CSV export', () => {
+  it('keeps an applicant from planting a spreadsheet formula', async () => {
+    const applicant = await signUp(
+      uniqueEmail(),
+      undefined,
+      '=HYPERLINK("http://evil.test","Open")',
+    )
+    await call('/api/applications', {
+      method: 'POST',
+      cookie: applicant.cookie,
+      body: JSON.stringify({ type: 'hacker' }),
+    })
+    const org = await organizer(uniqueEmail())
+    const csv = await (await call('/api/admin/applications.csv', { cookie: org.cookie })).text()
+    expect(csv).toContain(`,"'=HYPERLINK(""http://evil.test"",""Open"")",`)
+  })
+})
+
 describe('misc', () => {
   it('answers a health check', async () => {
     const response = await call('/api/health')

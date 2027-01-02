@@ -253,8 +253,11 @@ admin.get('/applications.csv', async (c) => {
   const rows = await queryRows(getDb(c.env.DB), { ...filters, limit: 1000, offset: 0 })
 
   const escape = (v: unknown) => {
-    const s = v === null || v === undefined ? '' : String(v)
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+    let s = v === null || v === undefined ? '' : String(v)
+    // Applicants type their own name and school, and a spreadsheet runs a cell
+    // that starts like a formula. A leading apostrophe makes it plain text.
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   const header = [
     'id',
