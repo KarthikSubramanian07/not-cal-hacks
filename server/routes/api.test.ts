@@ -642,6 +642,46 @@ describe('rate limiting', () => {
     }
     expect(blocked).toBe(true)
   })
+
+  const logIn = (email: string, password = 'hunter2hunter2') =>
+    call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+
+  it('never locks out an account whose visitors know the password', async () => {
+    const email = uniqueEmail()
+    await signUp(email)
+    for (let i = 0; i < 12; i++) expect((await logIn(email)).status).toBe(200)
+  })
+
+  it('does not let a right password through once the guesses have run out', async () => {
+    const email = uniqueEmail()
+    await signUp(email)
+    for (let i = 0; i < 10; i++) await logIn(email, 'wrong-password')
+    expect((await logIn(email)).status).toBe(429)
+  })
+
+  it('sweeps expired sessions and counters when someone signs in', async () => {
+    const email = uniqueEmail()
+    const { id } = await signUp(email)
+    await db.batch([
+      db
+        .prepare('insert into sessions (token_hash, user_id, expires_at) values (?, ?, ?)')
+        .bind('stale-session', id, Date.now() - 1),
+      db
+        .prepare('insert into rate_limits (key, count, reset_at) values (?, ?, ?)')
+        .bind('login:stale', 3, Date.now() - 1),
+    ])
+
+    const { headers } = await logIn(email)
+
+    const left = await db
+      .prepare(
+        `select (select count(*) from sessions where token_hash = 'stale-session') as sessions,
+                (select count(*) from rate_limits where key = 'login:stale') as counters`,
+      )
+      .first()
+    expect(left).toEqual({ sessions: 0, counters: 0 })
+    expect(headers.get('Set-Cookie')).toMatch(/nch_session=/)
+  })
 })
 
 describe('misc', () => {

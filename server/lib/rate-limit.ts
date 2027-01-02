@@ -1,5 +1,6 @@
-import { sql } from 'drizzle-orm'
+import { eq, lte, or, sql } from 'drizzle-orm'
 import type { Db } from '../db'
+import { rateLimits } from '../db/schema'
 import { ApiError } from './errors'
 
 /**
@@ -32,6 +33,16 @@ export async function consumeRateLimit(
   if (count > limit) {
     throw new ApiError(429, 'rate_limited', 'Too many attempts. Wait a few minutes and try again.')
   }
+}
+
+/**
+ * Forgets a counter once the attempts it was counting turned out fine, and
+ * sweeps the expired ones, which nothing else ever removes.
+ */
+export async function clearRateLimit(db: Db, key: string): Promise<void> {
+  await db
+    .delete(rateLimits)
+    .where(or(eq(rateLimits.key, key), lte(rateLimits.resetAt, Date.now())))
 }
 
 /** Best-effort client identifier, used only for rate limiting. */
