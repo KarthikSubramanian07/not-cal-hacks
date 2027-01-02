@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
@@ -32,36 +32,56 @@ export function AdminApplication() {
   const { id } = useParams()
   const [blind, setBlind] = useLocalStorage('nch:blind', true)
   const [application, setApplication] = useState<AdminApplicationDetail | null>(null)
-  const [notFound, setNotFound] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   const [scores, setScores] = useState<Scores>(EMPTY_SCORES)
   const [comment, setComment] = useState('')
   const [focused, setFocused] = useState<RubricCriterion>('technical')
   const [saving, setSaving] = useState(false)
   const [deciding, setDeciding] = useState(false)
 
+  // Guards against an out-of-order response overwriting a newer one.
+  const requestId = useRef(0)
+
   const load = useCallback(async () => {
     if (!id) return
+    const request = ++requestId.current
     try {
       const res = await api.get<{ application: AdminApplicationDetail }>(
         `/admin/applications/${id}?blind=${blind ? '1' : '0'}`,
       )
+      if (request !== requestId.current) return
       setApplication(res.application)
-      if (res.application.myReview) {
-        setScores({
-          technical: res.application.myReview.technical,
-          passion: res.application.myReview.passion,
-          fit: res.application.myReview.fit,
-        })
-        setComment(res.application.myReview.comment ?? '')
-      }
-    } catch {
-      setNotFound(true)
+      setProblem(null)
+    } catch (error) {
+      if (request !== requestId.current) return
+      const missing = error instanceof ApiClientError && error.status === 404
+      const message = missing ? 'No such application' : 'Could not load that application'
+      setProblem(message)
+      if (missing) setApplication(null)
+      else toast.error(`${message}. Try again.`)
     }
   }, [id, blind])
 
+  // Blind may be toggled while a review or decision is being saved, and the
+  // reload that follows has to ask for what the toggle says by then.
+  const latestLoad = useRef(load)
   useEffect(() => {
+    latestLoad.current = load
     void load()
   }, [load])
+
+  // Seeded once per application, as in the review queue, so a refetch keeps
+  // scores and notes that have not been saved yet.
+  useEffect(() => {
+    const review = application?.myReview
+    setScores(
+      review
+        ? { technical: review.technical, passion: review.passion, fit: review.fit }
+        : EMPTY_SCORES,
+    )
+    setComment(review?.comment ?? '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [application?.id])
 
   const saveReview = async () => {
     if (!application) return
@@ -75,7 +95,7 @@ export function AdminApplication() {
         comment: comment.trim() || undefined,
       })
       toast.success('Review saved.')
-      await load()
+      await latestLoad.current()
     } catch (error) {
       toast.error(error instanceof ApiClientError ? error.message : 'Could not save that review.')
     } finally {
@@ -89,7 +109,7 @@ export function AdminApplication() {
     try {
       await api.patch(`/admin/applications/${application.id}/status`, { status })
       toast.success(`Marked ${STATUS_META[status].label.toLowerCase()}.`)
-      await load()
+      await latestLoad.current()
     } catch (error) {
       toast.error(error instanceof ApiClientError ? error.message : 'Could not save that decision.')
     } finally {
@@ -97,17 +117,21 @@ export function AdminApplication() {
     }
   }
 
-  if (notFound) {
+  // A failed refresh leaves what is already on screen.
+  if (problem && application === null) {
     return (
       <div className="px-5 py-16 text-center sm:px-8">
-        <DocumentTitle title="Application not found — not-cal-hacks" />
-        <h1 className="text-2xl">No such application</h1>
+        <DocumentTitle title={`${problem} — not-cal-hacks`} />
+        <h1 className="text-2xl">{problem}</h1>
         <Button asChild className="mt-6">
           <Link to="/admin">Back to applications</Link>
         </Button>
       </div>
     )
   }
+
+  // What is on screen may still be the answer from before the toggle.
+  const withheld = application !== null && blind && !application.blinded
 
   return (
     <div className="px-5 py-10 sm:px-8">
@@ -130,7 +154,7 @@ export function AdminApplication() {
           <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-2xl tracking-[-0.035em]">
-                {application.applicantName ?? `Applicant #${application.alias}`}
+                {(withheld ? null : application.applicantName) ?? `Applicant #${application.alias}`}
               </h1>
               <TypeBadge type={application.type} />
               <StatusBadge status={application.status} size="sm" />
@@ -151,12 +175,16 @@ export function AdminApplication() {
             </button>
           </div>
 
-          {application.applicantEmail ? (
+          {application.applicantEmail && !withheld ? (
             <p className="text-fg-dim mt-1 font-mono text-[12px]">{application.applicantEmail}</p>
           ) : null}
 
           <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1.4fr_1fr]">
-            <ApplicationView application={application} />
+            {withheld ? (
+              <Skeleton className="h-96" />
+            ) : (
+              <ApplicationView application={application} />
+            )}
 
             <div className="space-y-6 lg:sticky lg:top-6">
               {application.status !== 'draft' ? (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { AnimatePresence, motion } from 'motion/react'
 import { toast } from 'sonner'
@@ -33,15 +33,24 @@ export function AdminReview() {
   const [saving, setSaving] = useState(false)
   const reduced = useReducedMotion()
 
+  // Guards against an out-of-order response overwriting a newer one.
+  const requestId = useRef(0)
+
   const load = useCallback(async () => {
+    const id = ++requestId.current
     try {
-      setData(await api.get<QueueResponse>(`/admin/queue?blind=${blind ? '1' : '0'}`))
+      const next = await api.get<QueueResponse>(`/admin/queue?blind=${blind ? '1' : '0'}`)
+      if (id === requestId.current) setData(next)
     } catch {
-      toast.error('Could not load the queue.')
+      if (id === requestId.current) toast.error('Could not load the queue.')
     }
   }, [blind])
 
+  // Blind may be toggled while a review is being filed, and the reload that
+  // follows has to ask for what the toggle says by then.
+  const latestLoad = useRef(load)
   useEffect(() => {
+    latestLoad.current = load
     void load()
   }, [load])
 
@@ -82,13 +91,13 @@ export function AdminReview() {
         fit: scores.fit,
         comment: comment.trim() || undefined,
       })
-      await load()
+      await latestLoad.current()
     } catch (error) {
       toast.error(error instanceof ApiClientError ? error.message : 'Could not save that review.')
     } finally {
       setSaving(false)
     }
-  }, [data, scores, comment, saving, load])
+  }, [data, scores, comment, saving])
 
   // Number keys score the focused criterion. They still fire while the comment
   // box has focus? No: plain keys are ignored while typing, by design.
@@ -118,6 +127,8 @@ export function AdminReview() {
   useHotkey({ key: 'Enter', meta: true }, () => void submit())
 
   const application = data?.application ?? null
+  // What is on screen may still be the answer from before the toggle.
+  const withheld = application !== null && blind && !application.blinded
 
   return (
     <div className="px-5 py-10 sm:px-8">
@@ -181,7 +192,7 @@ export function AdminReview() {
                 <span className="text-ion font-mono text-lg">#{application.alias}</span>
                 <TypeBadge type={application.type} />
                 <StatusBadge status={application.status} size="sm" />
-                {application.applicantName ? (
+                {application.applicantName && !withheld ? (
                   <span className="text-fg-muted text-[14px]">{application.applicantName}</span>
                 ) : null}
                 {application.reviews.length > 0 ? (
@@ -192,7 +203,11 @@ export function AdminReview() {
                 ) : null}
               </div>
 
-              <ApplicationView application={application} />
+              {withheld ? (
+                <Skeleton className="h-96" />
+              ) : (
+                <ApplicationView application={application} />
+              )}
             </motion.div>
           </AnimatePresence>
 
