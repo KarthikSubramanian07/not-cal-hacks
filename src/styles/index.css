@@ -12,9 +12,8 @@
  * in ion cyan. Colour means something everywhere it appears, which is why there
  * are exactly two accents and one status ramp.
  *
- * One typeface (Archivo) carries both display and body using its width axis:
- * expanded and heavy for headlines, normal for text. A second family would have
- * been decoration.
+ * One typeface (DM Sans) carries both display and body. A second family would
+ * have been decoration.
  */
 @theme {
   /* Sky. Blue-black rather than neutral black, so the stars have somewhere to be. */
