@@ -73,7 +73,7 @@ export function AdminDashboard() {
       .catch(() => setStats(null))
   }, [])
 
-  const applySearch = useDebouncedCallback((value: string) => setQuery(value), 300)
+  const { call: applySearch } = useDebouncedCallback((value: string) => setQuery(value), 300)
 
   const onDecide = async (row: AdminApplicationRow, next: ApplicationStatus) => {
     const previous = rows

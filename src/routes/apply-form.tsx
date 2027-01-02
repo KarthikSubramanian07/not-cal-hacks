@@ -110,25 +110,42 @@ export function ApplyFormPage({ type }: { type: ApplicationType }) {
   const persist = useCallback(async (next: DraftAnswers, id: string) => {
     setSaveState('saving')
     try {
-      await api.patch(`/applications/${id}`, { answers: next })
+      // keepalive lets a save outlive the tab that started it.
+      await api.patch(`/applications/${id}`, { answers: next }, { keepalive: true })
       setSaveState('saved')
     } catch {
       setSaveState('error')
     }
   }, [])
 
+  const inFlight = useRef<Promise<unknown>>(Promise.resolve())
   // 800ms is long enough that a fast typist produces one request per pause and
   // short enough that "Saved" appears before anyone reaches for the tab close.
-  const scheduleSave = useDebouncedCallback((next: DraftAnswers, id: string) => {
-    void persist(next, id)
-  }, 800)
+  const autosave = useDebouncedCallback(
+    (next: DraftAnswers, id: string) => {
+      inFlight.current = Promise.all([inFlight.current, persist(next, id)])
+    },
+    800,
+    { flushOnUnmount: true },
+  )
+
+  // Hiding the page is the last thing a browser reliably reports before a tab
+  // closes or a phone drops it.
+  const saveNow = autosave.flush
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') saveNow()
+    }
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [saveNow])
 
   const setField = (name: string, value: DraftAnswers[string]) => {
     if (readOnly) return
     dirtyRef.current = true
     setAnswers((prev) => {
       const next = { ...prev, [name]: value }
-      if (application) scheduleSave(next, application.id)
+      if (application) autosave.call(next, application.id)
       return next
     })
     setErrors((prev) => {
@@ -153,14 +170,17 @@ export function ApplyFormPage({ type }: { type: ApplicationType }) {
     }
 
     setSubmitting(true)
+    // Autosaves step aside, so the last thing the server stores before the
+    // submit is what the person is actually looking at.
+    autosave.cancel()
     try {
-      // Flush any pending autosave first, so the server validates what the
-      // person is actually looking at rather than the last debounced snapshot.
+      await inFlight.current
       await api.patch(`/applications/${application.id}`, { answers })
       await api.post(`/applications/${application.id}/submit`)
       toast.success('Submitted. We will be in touch.')
       void navigate('/status')
     } catch (error) {
+      autosave.call(answers, application.id)
       if (error instanceof ApiClientError) {
         setErrors(error.fields ?? {})
         toast.error(error.message)
@@ -267,7 +287,7 @@ export function ApplyFormPage({ type }: { type: ApplicationType }) {
               onSubmit={() => void onSubmit()}
             />
           ) : (
-            <fieldset disabled={readOnly} className="space-y-1">
+            <fieldset disabled={readOnly || submitting} className="space-y-1">
               <legend className="sr-only">{sections[sectionIndex]?.title}</legend>
               <h2 className="text-xl tracking-[-0.03em]">{sections[sectionIndex]?.title}</h2>
               <p className="text-fg-dim pb-4 text-sm">{sections[sectionIndex]?.blurb}</p>
